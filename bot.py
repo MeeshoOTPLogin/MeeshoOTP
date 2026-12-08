@@ -5,7 +5,7 @@ import json
 import re
 import asyncio
 import threading
-from meesho_api import request_meesho_otp, verify_meesho_otp
+from meesho_auth import request_otp, verify_otp
 
 # ================= CONFIGURATION =================
 GRIZZLY_API_KEY = "da0b96e131bfe7770fe4466c1019d46a"
@@ -171,7 +171,7 @@ async def main():
         
         # 1. MEESHO OTP REQUEST
         print("[*] Meesho OTPLESS se OTP request bhej rahe hain...")
-        res = await request_meesho_otp(clean_phone)
+        res = await request_otp(clean_phone)
         
         if not res.get("ok"):
             print(f"❌ Meesho API error: {res.get('error')}")
@@ -193,9 +193,12 @@ async def main():
             
         print(f"🔐 OTP Received: {otp}")
         
+        # ⭐ YAHAN OTP TELEGRAM PAR BHEJ RAHE HAIN ⭐
+        send_msg(f"🔐 <b>OTP Received</b>\n📞 Phone: <code>+91{clean_phone}</code>\n🔑 OTP: <code>{otp}</code>\n⏳ Logging in...")
+        
         # 3. MEESHO OTP VERIFY
         print("[*] Verifying OTP with Meesho...")
-        verify_res = await verify_meesho_otp(clean_phone, otp, session)
+        verify_res = await verify_otp(clean_phone, otp, session)
         
         if verify_res.get("ok"):
             print("🎉 Login Successful!")
