@@ -5,7 +5,7 @@ import json
 import re
 import asyncio
 import threading
-from meesho_auth import request_otp, verify_otp
+from meesho_api import request_meesho_otp, verify_meesho_otp
 
 # ================= CONFIGURATION =================
 GRIZZLY_API_KEY = "da0b96e131bfe7770fe4466c1019d46a"
@@ -16,10 +16,8 @@ MIN_PRICE = "0.09"
 MAX_PRICE = "0.11"
 MIN_BALANCE = "0.10"
 
-# ⭐ NAYA NUMBER CHECKER (SPEEDZ) ⭐
-SPEEDZ_API_KEY = "AK_NSl2HyYGhsZhasP7QOmjYT2ENGaxBbBG"
-SPEEDZ_URL = "https://tubesave.in"
-SPEEDZ_SERVICE = "meesho"
+NUMBERCHECKER_URL = "https://pricetrackerpro.fojadomain.fun/api/check"
+NUMBERCHECKER_TOKEN = "1866858814.ea949b6a21cd76ef"
 
 TG_TOKEN = "8483145761:AAH6odoJZ4mnI6mDfUIvw0SYtPP2t7tO3So"
 TG_CHAT_ID = "1866858814"
@@ -45,31 +43,27 @@ def check_balance():
         pass
     return 0.0
 
-# ⭐ UPDATED NUMBER CHECKER (SPEEDZ LOGIC) ⭐
 def check_number_checker(phone):
     headers = {
-        "X-API-Key": SPEEDZ_API_KEY,
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        "x-token": NUMBERCHECKER_TOKEN,
+        "origin": "https://pricetrackerpro.fojadomain.fun",
+        "referer": "https://pricetrackerpro.fojadomain.fun/",
+        "user-agent": "Mozilla/5.0 (Linux; Android 13; K) AppleWebKit/537.36 Chrome/156.0.8078.47 Mobile Safari/537.36"
     }
-    payload = {
-        "number": phone,
-        "service": SPEEDZ_SERVICE
-    }
+    payload = {"number": phone}
     try:
-        res = requests.post(f"{SPEEDZ_URL}/api/v1/check", json=payload, headers=headers, timeout=15)
+        ts = int(time.time() * 1000)
+        res = requests.post(f"{NUMBERCHECKER_URL}?_={ts}", json=payload, headers=headers, timeout=20)
         text = res.text
-        
-        # Speedz Logic: is_registered False = Fresh Number
-        if '"is_registered":false' in text or '"is_registered": false' in text:
+        if '"registered": false' in text or '"registered":false' in text:
             return True
-        elif '"is_registered":true' in text or '"is_registered": true' in text:
-            return False
-        elif 'Invalid Format' in text:
+        elif '"registered": true' in text or '"registered":true' in text:
             return False
         else:
             return False
     except Exception as e:
-        print(f"❌ Speedz API Error: {e}")
+        print(f"❌ Number Checker API Error: {e}")
         return False
 
 def buy_number():
@@ -177,16 +171,18 @@ async def main():
         
         # 1. MEESHO OTP REQUEST
         print("[*] Meesho OTPLESS se OTP request bhej rahe hain...")
-        res = request_otp(clean_phone)
+        res = await request_meesho_otp(clean_phone)
         
-        if not res:
-            print(f"❌ Meesho API error: OTP request failed.")
-            send_msg(f"❌ <b>Meesho OTP Failed</b>\n📞 {clean_phone}")
+        if not res.get("ok"):
+            print(f"❌ Meesho API error: {res.get('error')}")
+            send_msg(f"❌ <b>Meesho OTP Failed</b>\n📞 {clean_phone}\nError: {res.get('error')}")
             cancel_number(act_id)
             continue
             
-        # 2. FETCH OTP FROM GRIZZLY
+        session = res["session"]
         print("[+] OTP Request successful! Waiting for Grizzly...")
+        
+        # 2. FETCH OTP FROM GRIZZLY
         otp = get_otp(act_id)
         
         if not otp:
@@ -197,15 +193,19 @@ async def main():
             
         print(f"🔐 OTP Received: {otp}")
         
-        # ⭐ OTP TELEGRAM PAR BHEJ RAHE HAIN
-        send_msg(f"🔐 <b>OTP Received</b>\n📞 Phone: <code>+91{clean_phone}</code>\n🔑 OTP: <code>{otp}</code>\n⏳ Logging in...")
-        
         # 3. MEESHO OTP VERIFY
         print("[*] Verifying OTP with Meesho...")
-        account_json = verify_otp(clean_phone, otp, res)
+        verify_res = await verify_meesho_otp(clean_phone, otp, session)
         
-        if account_json:
+        if verify_res.get("ok"):
             print("🎉 Login Successful!")
+            account_json = {
+                "mobile": clean_phone,
+                "user_id": verify_res.get("user_id"),
+                "xo": verify_res.get("xo"),
+                "instance_id": verify_res.get("instance_id"),
+                "source": "otp_bot"
+            }
             json_str = json.dumps(account_json, indent=2)
             msg = f"✅ <b>Login Success</b>\n📞 Phone: <code>+91{clean_phone}</code>\n\n<b>JSON:</b>\n<pre>{json_str}</pre>"
             send_msg(msg)
@@ -213,8 +213,8 @@ async def main():
             # Mark number complete
             requests.get(f"{GRIZZLY_URL}?api_key={GRIZZLY_API_KEY}&action=setStatus&status=6&id={act_id}")
         else:
-            print(f"❌ Verify Failed.")
-            send_msg(f"❌ <b>Login Failed</b>\nOTP: {otp}")
+            print(f"❌ Verify Failed: {verify_res.get('error')}")
+            send_msg(f"❌ <b>Login Failed</b>\nOTP: {otp}\nError: {verify_res.get('error')}")
             cancel_number(act_id)
             
         time.sleep(5)
