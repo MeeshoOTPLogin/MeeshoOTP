@@ -16,8 +16,10 @@ MIN_PRICE = "0.09"
 MAX_PRICE = "0.11"
 MIN_BALANCE = "0.10"
 
-NUMBERCHECKER_URL = "https://pricetrackerpro.fojadomain.fun/api/check"
-NUMBERCHECKER_TOKEN = "1866858814.ea949b6a21cd76ef"
+# ⭐ NAYA NUMBER CHECKER (SPEEDZ) ⭐
+SPEEDZ_API_KEY = "AK_NSl2HyYGhsZhasP7QOmjYT2ENGaxBbBG"
+SPEEDZ_URL = "https://tubesave.in"
+SPEEDZ_SERVICE = "meesho"
 
 TG_TOKEN = "8483145761:AAH6odoJZ4mnI6mDfUIvw0SYtPP2t7tO3So"
 TG_CHAT_ID = "1866858814"
@@ -43,27 +45,31 @@ def check_balance():
         pass
     return 0.0
 
+# ⭐ UPDATED NUMBER CHECKER (SPEEDZ LOGIC) ⭐
 def check_number_checker(phone):
     headers = {
-        "Content-Type": "application/json",
-        "x-token": NUMBERCHECKER_TOKEN,
-        "origin": "https://pricetrackerpro.fojadomain.fun",
-        "referer": "https://pricetrackerpro.fojadomain.fun/",
-        "user-agent": "Mozilla/5.0 (Linux; Android 13; K) AppleWebKit/537.36 Chrome/156.0.8078.47 Mobile Safari/537.36"
+        "X-API-Key": SPEEDZ_API_KEY,
+        "Content-Type": "application/json"
     }
-    payload = {"number": phone}
+    payload = {
+        "number": phone,
+        "service": SPEEDZ_SERVICE
+    }
     try:
-        ts = int(time.time() * 1000)
-        res = requests.post(f"{NUMBERCHECKER_URL}?_={ts}", json=payload, headers=headers, timeout=20)
+        res = requests.post(f"{SPEEDZ_URL}/api/v1/check", json=payload, headers=headers, timeout=15)
         text = res.text
-        if '"registered": false' in text or '"registered":false' in text:
+        
+        # Speedz Logic: is_registered False = Fresh Number
+        if '"is_registered":false' in text or '"is_registered": false' in text:
             return True
-        elif '"registered": true' in text or '"registered":true' in text:
+        elif '"is_registered":true' in text or '"is_registered": true' in text:
+            return False
+        elif 'Invalid Format' in text:
             return False
         else:
             return False
     except Exception as e:
-        print(f"❌ Number Checker API Error: {e}")
+        print(f"❌ Speedz API Error: {e}")
         return False
 
 def buy_number():
@@ -169,7 +175,7 @@ async def main():
         print(f"🎉 FRESH NUMBER! Sending to Meesho...")
         send_msg(f"📱 <b>Fresh Number</b>\n📞 <code>+91{clean_phone}</code>\n🆔 ID: <code>{act_id}</code>")
         
-        # 1. MEESHO OTP REQUEST (Await hata diya)
+        # 1. MEESHO OTP REQUEST
         print("[*] Meesho OTPLESS se OTP request bhej rahe hain...")
         res = request_otp(clean_phone)
         
@@ -194,7 +200,7 @@ async def main():
         # ⭐ OTP TELEGRAM PAR BHEJ RAHE HAIN
         send_msg(f"🔐 <b>OTP Received</b>\n📞 Phone: <code>+91{clean_phone}</code>\n🔑 OTP: <code>{otp}</code>\n⏳ Logging in...")
         
-        # 3. MEESHO OTP VERIFY (Await hata diya)
+        # 3. MEESHO OTP VERIFY
         print("[*] Verifying OTP with Meesho...")
         account_json = verify_otp(clean_phone, otp, res)
         
