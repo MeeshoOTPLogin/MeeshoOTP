@@ -169,20 +169,18 @@ async def main():
         print(f"🎉 FRESH NUMBER! Sending to Meesho...")
         send_msg(f"📱 <b>Fresh Number</b>\n📞 <code>+91{clean_phone}</code>\n🆔 ID: <code>{act_id}</code>")
         
-        # 1. MEESHO OTP REQUEST
+        # 1. MEESHO OTP REQUEST (Await hata diya)
         print("[*] Meesho OTPLESS se OTP request bhej rahe hain...")
-        res = await request_otp(clean_phone)
+        res = request_otp(clean_phone)
         
-        if not res.get("ok"):
-            print(f"❌ Meesho API error: {res.get('error')}")
-            send_msg(f"❌ <b>Meesho OTP Failed</b>\n📞 {clean_phone}\nError: {res.get('error')}")
+        if not res:
+            print(f"❌ Meesho API error: OTP request failed.")
+            send_msg(f"❌ <b>Meesho OTP Failed</b>\n📞 {clean_phone}")
             cancel_number(act_id)
             continue
             
-        session = res["session"]
-        print("[+] OTP Request successful! Waiting for Grizzly...")
-        
         # 2. FETCH OTP FROM GRIZZLY
+        print("[+] OTP Request successful! Waiting for Grizzly...")
         otp = get_otp(act_id)
         
         if not otp:
@@ -193,22 +191,15 @@ async def main():
             
         print(f"🔐 OTP Received: {otp}")
         
-        # ⭐ YAHAN OTP TELEGRAM PAR BHEJ RAHE HAIN ⭐
+        # ⭐ OTP TELEGRAM PAR BHEJ RAHE HAIN
         send_msg(f"🔐 <b>OTP Received</b>\n📞 Phone: <code>+91{clean_phone}</code>\n🔑 OTP: <code>{otp}</code>\n⏳ Logging in...")
         
-        # 3. MEESHO OTP VERIFY
+        # 3. MEESHO OTP VERIFY (Await hata diya)
         print("[*] Verifying OTP with Meesho...")
-        verify_res = await verify_otp(clean_phone, otp, session)
+        account_json = verify_otp(clean_phone, otp, res)
         
-        if verify_res.get("ok"):
+        if account_json:
             print("🎉 Login Successful!")
-            account_json = {
-                "mobile": clean_phone,
-                "user_id": verify_res.get("user_id"),
-                "xo": verify_res.get("xo"),
-                "instance_id": verify_res.get("instance_id"),
-                "source": "otp_bot"
-            }
             json_str = json.dumps(account_json, indent=2)
             msg = f"✅ <b>Login Success</b>\n📞 Phone: <code>+91{clean_phone}</code>\n\n<b>JSON:</b>\n<pre>{json_str}</pre>"
             send_msg(msg)
@@ -216,8 +207,8 @@ async def main():
             # Mark number complete
             requests.get(f"{GRIZZLY_URL}?api_key={GRIZZLY_API_KEY}&action=setStatus&status=6&id={act_id}")
         else:
-            print(f"❌ Verify Failed: {verify_res.get('error')}")
-            send_msg(f"❌ <b>Login Failed</b>\nOTP: {otp}\nError: {verify_res.get('error')}")
+            print(f"❌ Verify Failed.")
+            send_msg(f"❌ <b>Login Failed</b>\nOTP: {otp}")
             cancel_number(act_id)
             
         time.sleep(5)
