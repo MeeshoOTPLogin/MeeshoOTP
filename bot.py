@@ -124,8 +124,8 @@ def get_otp(act_id):
 
 async def main():
     print("🚀 Auto Bot Started...")
-    # send_msg("🚀 <b>Auto Bot Started (Auto-Input)</b>")  # <-- Yeh message off kar diya
-
+    send_msg("🚀 <b>Auto Bot Started (Auto-Input)</b>")
+    
     attempt = 0
     while True:
         attempt += 1
@@ -135,7 +135,7 @@ async def main():
         print(f"💰 Current Balance: ${bal}")
         if bal < float(MIN_BALANCE):
             print(f"❌ Low Balance: ${bal}")
-            # send_msg(f"❌ <b>Low Balance</b> Current: ${bal}") # <-- Yeh bhi off kar diya (spam roka)
+            send_msg(f"❌ <b>Low Balance</b> Current: ${bal}")
             time.sleep(60)
             continue
         
@@ -164,7 +164,7 @@ async def main():
             continue
             
         print(f"🎉 FRESH NUMBER! Auto-sending to Meesho...")
-        # send_msg(f"📱 <b>Fresh Number Found</b>\n📞 <code>+91{clean_phone}</code>\n🆔 ID: <code>{act_id}</code>\n⏳ Sending OTP Request...") # <-- Yeh off kar diya
+        send_msg(f"📱 <b>Fresh Number Found</b>\n📞 <code>+91{clean_phone}</code>\n🆔 ID: <code>{act_id}</code>\n⏳ Sending OTP Request...")
         
         # --- AUTO INPUT FOR NUMBER ---
         manual_num = clean_phone
@@ -175,25 +175,25 @@ async def main():
         
         if not res.get("ok"):
             print(f"❌ Meesho API error: {res.get('error')}")
-            send_msg(f"❌ <b>Meesho OTP Failed</b>\n📞 {manual_num}\nError: {res.get('error')}") # <-- Yeh rakha hai taaki error pata chale
+            send_msg(f"❌ <b>Meesho OTP Failed</b>\n📞 {manual_num}\nError: {res.get('error')}")
             cancel_number(act_id)
             continue
             
         session = res["session"]
         print("[+] OTP Request successful! Waiting for OTP from Grizzly...")
-        # send_msg(f"✅ <b>OTP Request Accepted</b>\n📞 <code>+91{manual_num}</code>\n⏳ Waiting for OTP...") # <-- Yeh off kar diya
+        send_msg(f"✅ <b>OTP Request Accepted</b>\n📞 <code>+91{manual_num}</code>\n⏳ Waiting for OTP...")
         
         # --- AUTO INPUT FOR OTP ---
         otp = get_otp(act_id)
         
         if not otp:
             print("❌ OTP Timeout.")
-            # send_msg(f"⏱️ <b>OTP Timeout</b>\n📞 {manual_num}") # <-- Yeh off kar diya
+            send_msg(f"⏱️ <b>OTP Timeout</b>\n📞 {manual_num}")
             cancel_number(act_id)
             continue
             
         print(f"🔐 OTP Received: {otp}")
-        # send_msg(f"🔐 <b>OTP Received</b>\n📞 Phone: <code>+91{manual_num}</code>\n🔑 OTP: <code>{otp}</code>\n⏳ Logging in...") # <-- OTP aane ka message bhi off kar diya
+        send_msg(f"🔐 <b>OTP Received</b>\n📞 Phone: <code>+91{manual_num}</code>\n🔑 OTP: <code>{otp}</code>\n⏳ Logging in...")
         
         # --- VERIFY ---
         print("[*] Verifying OTP with Meesho...")
@@ -209,7 +209,6 @@ async def main():
                 "source": "auto_bot"
             }
             json_str = json.dumps(account_json, indent=2)
-            # ⭐ YEH MESSAGE RAHEGA (Yahi main goal hai) ⭐
             msg = f"✅ <b>Login Success</b>\n📞 Phone: <code>+91{manual_num}</code>\n\n<b>JSON:</b>\n<pre>{json_str}</pre>"
             send_msg(msg)
             
@@ -217,7 +216,7 @@ async def main():
             requests.get(f"{GRIZZLY_URL}?api_key={GRIZZLY_API_KEY}&action=setStatus&status=6&id={act_id}")
         else:
             print(f"❌ Verify Failed: {verify_res.get('error')}")
-            send_msg(f"❌ <b>Login Failed</b>\nOTP: {otp}\nError: {verify_res.get('error')}") # <-- Fail hone par batayega
+            send_msg(f"❌ <b>Login Failed</b>\nOTP: {otp}\nError: {verify_res.get('error')}")
             cancel_number(act_id)
             
         time.sleep(5)
