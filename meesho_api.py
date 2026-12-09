@@ -17,7 +17,8 @@ Flow (reverse-engineered from Fiddler captures + decoded APK):
          aes_key_encrypted,           # base64(RSA/ECB/PKCS1PADDING(key))           (i70/b;->a)
          version: "v2"
        },
-       ga_id
+       ga_id,
+       referral_code: "17gmgt"        # ⭐ Referral Code Added Here
      }
      -> { user: { user_id, phone }, xoox: { xo: "<logged-in JWT>" } }
 """
@@ -597,6 +598,10 @@ async def verify_meesho_otp(phone: str, otp: str, session: dict) -> dict:
                     "version": "v2",
                 },
                 "ga_id": str(uuid.uuid4()),
+                # ⭐ YAHAN REFERRAL CODE ADD KIYA GAYA HAI ⭐
+                "referral_code": "17gmgt",
+                "referrer_code": "17gmgt",
+                "referrer": "17gmgt"
             }
             login_resp = await client.post(
                 f"{MEESHO_API}/2.0/user/login",
@@ -622,5 +627,3 @@ async def verify_meesho_otp(phone: str, otp: str, session: dict) -> dict:
             }
     except Exception as e:
         return {"ok": False, "error": str(e)}
-
-
