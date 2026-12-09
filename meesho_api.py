@@ -1,4 +1,26 @@
-"""Real Meesho API client — OTPLESS login flow + FOD (first-order discount)."""
+"""Real Meesho API client — OTPLESS login flow + FOD (first-order discount).
+
+Flow (reverse-engineered from Fiddler captures + decoded APK):
+  1. GET  https://user-auth.otpless.app/v2/state?...
+     -> {"state": "<uuid>"}
+  2. POST https://user-auth.otpless.app/v3/lp/user/transaction/intent/{state}
+     -> quantumLeap { uid, channelAuthToken, asId }
+     (OTP is delivered via WhatsApp/SMS by OTPLESS)
+  3. POST https://user-auth.otpless.app/v3/lp/user/transaction/otp/{state}
+     -> oneTap.token + oneTap.merchantUserInfo.idToken (RS256 JWT from OTPLESS)
+  4. POST https://prod.meeshoapi.com/api/2.0/user/login
+     body: {
+       login_type: "otpless",
+       otpless: {
+         token,                       # oneTap.token
+         id_token,                    # base64(iv12 || AES-128-GCM(idToken, key))   (m8/w;->A)
+         aes_key_encrypted,           # base64(RSA/ECB/PKCS1PADDING(key))           (i70/b;->a)
+         version: "v2"
+       },
+       ga_id
+     }
+     -> { user: { user_id, phone }, xoox: { xo: "<logged-in JWT>" } }
+"""
 import base64
 import json
 import os
@@ -19,10 +41,16 @@ APP_VERSION = "29.1"
 APP_VERSION_CODE = "860"
 APPLICATION_ID = "com.meesho.supply"
 
-# ⭐ AAPKA XML WALA TOKEN (Jise script pre-login use karegi) ⭐
-ANON_XO = "eyJ0eXBlIjoiY29tcG9zaXRlIn0=.eyJqd3QiOiJleUpoYkdjaU9pSklVekkxTmlJc0ltaDBkSEJ6T2k4dmJXVmxjMmh2TG1OdmJTOXBjMjlmWTI5MWJuUnllVjlqYjJSbElqb2lTVTRpTENKb2RIUndjem92TDIxbFpYTm9ieTVqYjIwdmRtVnljMmx2YmlJNklqRWlMQ0owZVhBaU9pSktWMVFpZlEuZXlKbGVIQWlPakU1TkRjNE5UWTJNalVzSW1oMGRIQnpPaTh2YldWbGMyaHZMbU52YlM5aGJtOXVlVzF2ZFhOZmRYTmxjbDlwWkNJNklqVmxPRE5rTXpkakxUUTFObVl0TkdabE1TMDVZelUyTFRjNU5qTmhaVE5oT1dZNE55SXNJbWgwZEhCek9pOHZiV1ZsYzJodkxtTnZiUzlwYm5OMFlXNWpaVjlwWkNJNklqbGxNV0kxTUdFM05qWTBOREJtTkdJeU56ZzBNVEZsTmpOa05tUTVNVFF3SWl3aWFXRjBJam94Tnprd01UYzJOakkxZlEuMzB5MXN2d2FsT2NxUmF5UUhmUnp4ZFNISkp2YUFTODZKX0Y3Qm1qWEFjMCIsInhvIjoiIn0="
-ANON_INSTANCE_ID = "9e1b50a766440f4b278411e63d6d9140" 
-# ⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐
+# Anonymous xo captured from the app (valid until ~2031). Anonymous user id
+# is random per install, so reusing it is safe for a server-side bot.
+ANON_XO = ("eyJ0eXBlIjoiY29tcG9zaXRlIn0=.eyJqd3QiOiJleUpoYkdjaU9pSklVekkxTmlJc0ltaDBkSEJ6"
+           "T2k4dmJXVmxjMmh2TG1OdmJTOXBjMjlmWTI5MWJuUnllVjlqYjJSbElqb2lTVTRpTENKb2RIUndjem92"
+           "TDIxbFpYTm9ieTVqYjIwdmRtVnljMmx2YmlJNklqRWlMQ0owZVhBaU9pSktWMVFpZlEuZXlKbGVIQWlP"
+           "akU1TkRVek16STVOemdzSW1oMGRIQnpPaTh2YldWbGMyaHZMbU52YlM5aGJtOXVlVzF2ZFhOZmRYTmxj"
+           "bDlwWkNJNkltTTVZbUk0WVRVekxUSXhaVE10TkRkallTMWlOamMwTFdGalpURXpOekZtWVRVM01TSXNJ"
+           "bWgwZEhCek9pOHZiV1ZsYzJodkxtTnZiUzlwYm5OMFlXNWpaVjlwWkNJNkltUTNNVGc1TW1OaFlUZ3la"
+           "alE1TlRFNVpqUmhNek5oTUdVd1lqZzNaamN3SWl3aWFXRjBJam94TnpnM05qVXlPVGM0ZlEuLUN6TXkt"
+           "TEJ2VHpGV042VlROMDNKdzItLXhiX0lqSU9VZmpJRTk4eWlQUSIsInhvIjoiIn0=")
 
 # Meesho public key (SPKI DER, base64) extracted from decoded APK (i70/b;->a)
 MEESHO_RSA_PUBKEY_B64 = ("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAslmrLKGRzVnAtii3o89yI33FXZoRfBJ"
@@ -32,23 +60,33 @@ MEESHO_RSA_PUBKEY_B64 = ("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAslmrLKGRzV
                          "JV9kvyPT137UQLO+Cl6nZYOglqGcPnRbGiW6WM7imkSxR2XBn6N4ojf49nJOwnN826hkdH5JaPJ1p"
                          "AQIDAQAB")
 
-# Isme aapke token ki details save rahengi
+# Real anonymous xos captured from the app + files found in XO_STORE_DIR. Each
+# root identity maps to a server-side FOD bucket (they also drift over time, e.g.
+# x0 went 75 -> 90), so rotating per roll returns a real, different offer each
+# tap. Binding a fresh account mints a new anonymous identity -> save it here.
 XO_STORE_DIR = "/data/data/com.termux/files/home/.cache/opencode/tmp/xos"
 ANON_XO_POOL = []
 
+
 def _load_anon_xo_pool() -> list:
+    """Load every real anonymous xo from XO_STORE_DIR (one per line). Each file
+    holds one captured composite xo. Dedup by the anonymous_user_id claim; return
+    a list of (user_id, xo) so callers can rotate for a different live offer."""
     out = []
     try:
         for name in sorted(os.listdir(XO_STORE_DIR)):
-            if not name.endswith(".txt"): continue
+            if not name.endswith(".txt"):
+                continue
             p = os.path.join(XO_STORE_DIR, name)
             xo = open(p).read().strip()
-            if not xo or len(xo) < 100: continue
+            if not xo or len(xo) < 100:
+                continue
             try:
                 u = (_api_xo_user_id(xo) or name)
             except Exception:
                 u = name
-            if name.startswith("x1_") or u == "c39c37ce": continue
+            if name.startswith("x1_") or u == "c39c37ce":
+                continue
             if u not in [u0 for u0, _ in out]:
                 out.append((u, xo))
     except Exception:
@@ -57,16 +95,22 @@ def _load_anon_xo_pool() -> list:
         out = [("c9bb8a53", ANON_XO)]
     return out
 
+
 _ANON_XO_POOL_CACHE = {"ts": 0.0, "pool": []}
 
+
 def anon_xo_pool(force_refresh: bool = False) -> list:
+    """Rotating-safe pool of real anonymous xos. Refreshed from disk each minute
+    so a newly bound account (which mints a fresh identity) joins automatically."""
     now = time.time()
     if force_refresh or (now - _ANON_XO_POOL_CACHE["ts"]) > 60:
         _ANON_XO_POOL_CACHE["pool"] = _load_anon_xo_pool()
         _ANON_XO_POOL_CACHE["ts"] = now
     return _ANON_XO_POOL_CACHE["pool"]
 
+
 def _api_xo_user_id(xo: str) -> str:
+    """Best-effort anonymous_user_id from a composite xo (returns '' if unparsable)."""
     try:
         inner = json.loads(_b64url_decode(xo.split(".")[1]))
         jwt = inner.get("jwt", "")
@@ -100,6 +144,9 @@ DEVICE_INFO = {
 
 KEY_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+"
 
+# Device fingerprint pool — a fresh one is picked on every FOD refresh so Meesho
+# sees a "new device" (new user-agent + device context) each time and can return
+# a different offer bucket.
 DEVICE_POOL = [
     {"brand": "motorola", "manufacturer": "motorola", "model": "moto g(60)", "os_version": "12", "os": "Android", "screen_dpi": 400, "screen_width": 1080, "screen_height": 2225},
     {"brand": "samsung", "manufacturer": "samsung", "model": "SM-M315F", "os_version": "13", "os": "Android", "screen_dpi": 420, "screen_width": 1080, "screen_height": 2400},
@@ -134,9 +181,13 @@ APP_POOL = [
     {"id": 173, "package_name": "com.myjio"},
 ]
 
+# Offer buckets the app sends to fod-personalisation; "" means auto.
+# Rotating these + the device fingerprint is what yields a fresh offer per tap.
 BUCKET_POOL = ["", "60", "75", "90", "100", "120", "125", "135", "150", "175", "180", "200"]
 
+
 def random_device() -> dict:
+    """Fresh device fingerprint: random model, GAID, session count, bucket, app list."""
     dev = dict(random.choice(DEVICE_POOL))
     dev["gaid"] = str(uuid.uuid4())
     dev["session_count"] = random.randint(1, 6)
@@ -144,7 +195,9 @@ def random_device() -> dict:
     dev["apps_installed"] = [APP_POOL[0]] + random.sample(APP_POOL[1:], random.randint(4, 7))
     return dev
 
+
 def _fod_body(dev: dict) -> dict:
+    """Build the fod-personalisation body for a given device fingerprint."""
     return {
         "offer_bucket": dev["offer_bucket"],
         "from_language_modal": False,
@@ -164,6 +217,7 @@ def _fod_body(dev: dict) -> dict:
         "install_referrer": "utm_source=google-play&utm_medium=organic",
     }
 
+# Captured real response (entry 208, offer_bucket "" -> max 75) used as fallback
 FOD_FALLBACK_OFFER = {
     "offer_title": "Upto",
     "offer_text": "₹75 OFF",
@@ -172,22 +226,31 @@ FOD_FALLBACK_OFFER = {
     "max_offer_value": 75,
 }
 
+# ---------------------------------------------------------------- crypto
 def gen_key() -> str:
+    """m8/w;->F(): 16 random chars from the app's charset."""
     return "".join(secrets.choice(KEY_CHARSET) for _ in range(16))
 
+
 def aes_gcm_encrypt(plaintext: bytes, key: str) -> str:
+    """m8/w;->A(): base64(iv12 || AES-128-GCM(plaintext, key[:16])) with 128-bit tag."""
     iv = os.urandom(12)
     ct = AESGCM(key[:16].encode("utf-8")).encrypt(iv, plaintext, None)
     return base64.b64encode(iv + ct).decode("ascii")
 
+
 def rsa_encrypt(data: str) -> str:
+    """i70/b;->a(): base64(RSA/ECB/PKCS1PADDING(data)) with Meesho public key."""
     pub = serialization.load_der_public_key(base64.b64decode(MEESHO_RSA_PUBKEY_B64))
     return base64.b64encode(pub.encrypt(data.encode("utf-8"), padding.PKCS1v15())).decode("ascii")
+
 
 def _b64url_decode(part: str) -> bytes:
     return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
 
+
 def xo_expiry(xo: str):
+    """Extract `exp` from a Meesho composite xo JWT."""
     try:
         outer = json.loads(_b64url_decode(xo.split(".")[0]))
         inner = json.loads(_b64url_decode(xo.split(".")[1]))
@@ -197,8 +260,11 @@ def xo_expiry(xo: str):
     except Exception:
         return None
 
+
+# ---------------------------------------------------------------- helpers
 def _ts_id() -> str:
     return f"{uuid.uuid4()}-{int(time.time() * 1000)}"
+
 
 def _api_headers(instance_id: str, xo: str, context: str, session_id: str = None,
                 gaid: str = None, session_count: int = None, ua: str = None) -> dict:
@@ -226,12 +292,23 @@ def _api_headers(instance_id: str, xo: str, context: str, session_id: str = None
         headers["app-session-count"] = str(session_count)
     return headers
 
+
 def logged_in_headers(account: dict, location: dict = None) -> dict:
+    """Full authenticated header set for a SAVED account. The real Android app
+    sends app-user-id + u-token + app-user-location + context 'logged_in' on the
+    cart / checkout / payments calls; without them the cart API rejects with HTTP
+    462 ("Some error occurred") even though the xo is valid.
+
+    account: {mobile, user_id, xo, instance_id}
+    location: address JSON for app-user-location (defaults to the saved pin).
+    """
     acc = account or {}
     headers = _api_headers(
         instance_id=acc.get("instance_id") or "",
         xo=acc.get("xo") or "",
         context="logged_in",
+        # exact session/shield id pairs captured from the real app on this
+        # account; the auth code check rejects combinations that don't match.
         session_id=acc.get("app_session_id") or "b2ea8d39-04b3-42e1-8532-e7e29606bfdb",
         ua="Cronet",
     )
@@ -255,7 +332,9 @@ def logged_in_headers(account: dict, location: dict = None) -> dict:
         pass
     return headers
 
+
 def _map_fod(resp: dict) -> dict:
+    """Map surgical_first_order_discount_v3.offer -> frontend offer shape."""
     v3 = (resp or {}).get("surgical_first_order_discount_v3") or {}
     if not v3.get("enabled", False):
         return {"ok": False, "message": "No FOD offer available right now."}
@@ -273,9 +352,14 @@ def _map_fod(resp: dict) -> dict:
         },
     }
 
+
+# ---------------------------------------------------------------- FOD
 _IDX = 0
 
+
 def _next_anon_xo():
+    """Round-robin through the real anonymous xo pool so every roll uses a
+    different server-registered identity -> a different real offer bucket."""
     global _IDX
     pool = anon_xo_pool()
     if not pool:
@@ -284,7 +368,11 @@ def _next_anon_xo():
     _IDX += 1
     return entry[1]
 
+
 async def fetch_fod(device: dict = None) -> dict:
+    """Live FOD fetch. Every call rotates to a fresh device fingerprint AND a
+    fresh real anonymous identity, so a refresh can return a new offer.
+    Falls back to the captured real response on any error."""
     dev = device or random_device()
     ua = f"Dalvik/2.1.0 (Linux; U; Android {dev['os_version']}; {dev['model']} Build/) Cronet/137.0.7100.61"
     xo = _next_anon_xo()
@@ -303,12 +391,15 @@ async def fetch_fod(device: dict = None) -> dict:
                     return mapped
             elif resp.status_code == 462:
                 anon_xo_pool(force_refresh=True)
+            # non-200 or disabled offer -> captured fallback
     except Exception:
         pass
     fallback = _map_fod({"surgical_first_order_discount_v3": {"enabled": True, "offer": FOD_FALLBACK_OFFER}})
     fallback["offer"]["device"] = dev["model"]
     return fallback
 
+
+# ---------------------------------------------------------------- OTPLESS login
 def _build_intent_body(phone: str, ts_id: str, in_id: str) -> dict:
     ga_id = str(uuid.uuid4())
     app_info = {
@@ -363,7 +454,9 @@ def _build_intent_body(phone: str, ts_id: str, in_id: str) -> dict:
         "platform": "HEADLESS",
     }
 
+
 async def request_meesho_otp(phone: str) -> dict:
+    """Start OTPLESS login: get state, then send OTP intent. OTP arrives via WhatsApp/SMS."""
     ts_id, in_id = _ts_id(), _ts_id()
     headers = {"user-agent": OTPLESS_UA}
     try:
@@ -408,13 +501,17 @@ async def request_meesho_otp(phone: str) -> dict:
                     "as_id": leap.get("asId", ""),
                     "ts_id": ts_id,
                     "in_id": in_id,
-                    "instance_id": ANON_INSTANCE_ID, # Aapka Custom Instance ID
+                    "instance_id": uuid.uuid4().hex,
                 },
             }
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+
 async def check_number_registered(phone: str) -> dict:
+    """Check if a phone number is registered on Meesho via OTPLESS.
+    Returns {"registered": bool, "phone": str, "error": str|None}.
+    Sends an OTPLESS intent; if the number is not registered the API rejects it."""
     ts_id, in_id = _ts_id(), _ts_id()
     headers = {"user-agent": OTPLESS_UA}
     try:
@@ -447,7 +544,10 @@ async def check_number_registered(phone: str) -> dict:
     except Exception as e:
         return {"registered": False, "phone": phone, "error": str(e)}
 
+
 async def verify_meesho_otp(phone: str, otp: str, session: dict) -> dict:
+    """Verify OTP via OTPLESS, then exchange oneTap token + encrypted id_token for the
+    Meesho logged-in xo (xoox.xo)."""
     otp_headers = {"user-agent": OTPLESS_UA, "content-type": "application/json; charset=utf-8"}
     otp_body = {
         "selectedCountryCode": "91",
@@ -486,6 +586,7 @@ async def verify_meesho_otp(phone: str, otp: str, session: dict) -> dict:
                 status = (data.get("authDetail") or {}).get("status", "FAILED")
                 return {"ok": False, "error": f"OTP verification failed ({status})."}
 
+            # Build encrypted login payload (APK: m8/w + i70/b)
             key = gen_key()
             login_body = {
                 "login_type": "otpless",
@@ -497,11 +598,9 @@ async def verify_meesho_otp(phone: str, otp: str, session: dict) -> dict:
                 },
                 "ga_id": str(uuid.uuid4()),
             }
-            
-            # ⭐ Login Request aapke Token ke saath jaa rahi hai ⭐
             login_resp = await client.post(
                 f"{MEESHO_API}/2.0/user/login",
-                headers=_api_headers(ANON_INSTANCE_ID, ANON_XO, "anonymous"),
+                headers=_api_headers(session["instance_id"], ANON_XO, "anonymous"),
                 json=login_body,
             )
             if login_resp.status_code != 200:
@@ -511,8 +610,6 @@ async def verify_meesho_otp(phone: str, otp: str, session: dict) -> dict:
             xo = (ldata.get("xoox") or {}).get("xo") or ""
             if not xo:
                 return {"ok": False, "error": "Login failed: no xo in response."}
-            
-            # Yahan se naya logged-in xo return ho raha hai jo bot.py Telegram bhejega
             return {
                 "ok": True,
                 "user_id": user.get("user_id"),
@@ -525,3 +622,5 @@ async def verify_meesho_otp(phone: str, otp: str, session: dict) -> dict:
             }
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+
