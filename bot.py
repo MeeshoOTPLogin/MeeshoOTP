@@ -8,7 +8,7 @@ import threading
 from meesho_api import request_meesho_otp, verify_meesho_otp
 
 # ================= CONFIGURATION =================
-GRIZZLY_API_KEY = "da0b96e131bfe7770fe4466c1019d46a"
+GRIZZLY_API_KEY = "77f25803e955218b2798d25c62315d11"
 GRIZZLY_URL = "https://api.grizzlysms.com/stubs/handler_api.php"
 GRIZZLY_SERVICE = "hp"
 GRIZZLY_COUNTRY = "22"
