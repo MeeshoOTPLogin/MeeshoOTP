@@ -205,6 +205,7 @@ async def main():
                 "mobile": manual_num,
                 "user_id": verify_res.get("user_id"),
                 "xo": verify_res.get("xo"),
+                "ox": verify_res.get("ox"),
                 "instance_id": verify_res.get("instance_id"),
                 "source": "auto_bot"
             }
